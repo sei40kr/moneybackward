@@ -4,10 +4,13 @@ import type { Yen } from "./money";
 
 export type AccountId = Brand<string, "AccountId">;
 
+export const ACCOUNT_KINDS = ["bank", "card", "eMoney"] as const;
+export type AccountKind = (typeof ACCOUNT_KINDS)[number];
+
 export type Account = {
   id: AccountId;
   connectionId: ConnectionId;
-  kind: "bank" | "card" | "eMoney";
+  kind: AccountKind;
   name: string;
 };
 

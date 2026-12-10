@@ -1,1 +1,34 @@
-export {};
+export { transactionIdFactory } from "./dynamodb/ids";
+export {
+  type AccountItem,
+  accountFromItem,
+  accountToItem,
+  type BalanceItem,
+  balanceFromItem,
+  balanceToItem,
+  type ClientItem,
+  clientFromItem,
+  clientToItem,
+  type ConnectionItem,
+  connectionFromItem,
+  connectionToItem,
+  type GrantItem,
+  grantFromItem,
+  grantToItem,
+  type TransactionItem,
+  transactionFromItem,
+  transactionToItem,
+} from "./dynamodb/items";
+export {
+  accountSk,
+  balanceSk,
+  balanceSkPrefix,
+  clientGsi1,
+  clientSk,
+  connectionSk,
+  credentialsSk,
+  grantSk,
+  transactionSk,
+  transactionSkBounds,
+  userPk,
+} from "./dynamodb/keys";

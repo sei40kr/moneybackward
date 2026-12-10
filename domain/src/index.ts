@@ -1,4 +1,10 @@
-export type { Account, AccountId, Balance } from "./account";
+export {
+  ACCOUNT_KINDS,
+  type Account,
+  type AccountId,
+  type AccountKind,
+  type Balance,
+} from "./account";
 export {
   type CalendarDate,
   calendarDate,
@@ -18,10 +24,12 @@ export {
   type Connection,
   type ConnectionId,
   type ConnectionStatus,
+  FAILURE_REASONS,
   type FailureReason,
   failSync,
   isScheduled,
   newConnection,
+  PAUSE_REASONS,
   type PauseReason,
   raiseChallenge,
   succeedSync,
@@ -29,12 +37,15 @@ export {
   updateCredentials,
 } from "./connection";
 export {
+  CLIENT_KINDS,
   canRead,
   canReadConnectionStatus,
   type Client,
   type ClientId,
+  type ClientKind,
   type Grant,
   type GrantedAccounts,
+  SCOPES,
   type Scope,
 } from "./grant";
 export { INSTITUTIONS, type Institution } from "./institution";

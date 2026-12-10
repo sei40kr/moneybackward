@@ -57,6 +57,7 @@ deploy/          AWS CDK app for every stage
 
 - TypeScript everywhere, `strict: true`.
 - Code, comments, docs, ADRs and the glossary are in English. Japanese appears only as UI copy and as UI labels in the glossary.
+- The code is the spec. Docs hold only what the code cannot say, such as why a decision was made, or what is not built yet; they never restate the code.
 - Credentials and other secrets never reach logs, errors or responses. Once stored, a credential is never shown again, to the User or to a Client.
 
 ## Testing

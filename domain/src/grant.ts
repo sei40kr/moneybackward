@@ -4,17 +4,25 @@ import type { UserId } from "./user";
 
 export type ClientId = Brand<string, "ClientId">;
 
+export const CLIENT_KINDS = ["confidential", "public"] as const;
+export type ClientKind = (typeof CLIENT_KINDS)[number];
+
 export type Client = {
   id: ClientId;
   /** The only User who can grant this Client access. */
   userId: UserId;
   name: string;
-  kind: "confidential" | "public";
+  kind: ClientKind;
   redirectUris: readonly string[];
 };
 
-export type Scope =
-  "accounts" | "balances" | "transactions" | "connectionStatus";
+export const SCOPES = [
+  "accounts",
+  "balances",
+  "transactions",
+  "connectionStatus",
+] as const;
+export type Scope = (typeof SCOPES)[number];
 
 export type Grant = {
   userId: UserId;

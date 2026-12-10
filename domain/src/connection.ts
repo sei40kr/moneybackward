@@ -22,12 +22,19 @@ export type Connection = {
 };
 
 /** Failures only the User can fix. Scheduled syncs stop until the User acts. */
-const PAUSE_REASONS = ["credentialsRejected", "consentRequired"] as const;
+export const PAUSE_REASONS = [
+  "credentialsRejected",
+  "consentRequired",
+] as const;
 export type PauseReason = (typeof PAUSE_REASONS)[number];
 
 /** Failures the next scheduled sync may get past on its own. */
-export type FailureReason =
-  "siteChanged" | "institutionUnavailable" | "challengeUnanswered";
+export const FAILURE_REASONS = [
+  "siteChanged",
+  "institutionUnavailable",
+  "challengeUnanswered",
+] as const;
+export type FailureReason = (typeof FAILURE_REASONS)[number];
 
 export type SyncFailure = PauseReason | FailureReason;
 
