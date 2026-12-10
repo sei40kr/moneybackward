@@ -1,0 +1,29 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "domain"
+    },
+    {
+      "path": "usecase"
+    },
+    {
+      "path": "infrastructure"
+    },
+    {
+      "path": "user-api"
+    },
+    {
+      "path": "client-api"
+    },
+    {
+      "path": "sync"
+    },
+    {
+      "path": "web"
+    },
+    {
+      "path": "deploy"
+    }
+  ]
+}

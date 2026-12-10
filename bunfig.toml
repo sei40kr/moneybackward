@@ -1,0 +1,3 @@
+[install]
+# A package can import only what its package.json declares; this enforces the layer dependency rule.
+linker = "isolated"

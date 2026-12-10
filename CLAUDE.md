@@ -17,15 +17,15 @@ MoneyBackward signs in to banks, card issuers and e-money services on a User's b
 
 AWS serverless only ([ADR 0002](docs/adr/0002-aws-serverless-only.md)). One AWS account holds both the `dev` and `prod` stages.
 
-| Piece | Built on | Role |
-|-------|----------|------|
-| Web app | Next.js static export, Chakra UI, S3 + CloudFront | The User's screens; a PWA on phones |
-| Screen API | AppSync (GraphQL) with Cognito auth | Everything the web app reads and writes |
-| Client API | API Gateway (HTTP API) + Lambda, REST | Our own OAuth 2.1 server (authorization code + PKCE, refresh, revocation) and the read-only data API ([ADR 0003](docs/adr/0003-cognito-for-users-own-oauth-for-clients.md)) |
-| Sync | Lambda container image with Playwright + Chromium, started by one EventBridge Scheduler schedule per Connection | Signs in to one institution, waits for a Challenge if one appears, stores what it read ([ADR 0001](docs/adr/0001-lambda-one-connection-per-run.md), [ADR 0004](docs/adr/0004-headless-browser-for-every-institution.md)) |
-| Storage | DynamoDB | All data. Institution credentials are envelope-encrypted with KMS; only the sync Lambda's role may decrypt |
-| User sign-in | Cognito | Users only. Clients never get Cognito tokens |
-| Notifications | Web Push, SES email | Challenges and failed syncs |
+| Piece         | Built on                                                                                                        | Role                                                                                                                                                                                                                     |
+| ------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Web app       | Next.js static export, Chakra UI, S3 + CloudFront                                                               | The User's screens; a PWA on phones                                                                                                                                                                                      |
+| Screen API    | AppSync (GraphQL) with Cognito auth                                                                             | Everything the web app reads and writes                                                                                                                                                                                  |
+| Client API    | API Gateway (HTTP API) + Lambda, REST                                                                           | Our own OAuth 2.1 server (authorization code + PKCE, refresh, revocation) and the read-only data API ([ADR 0003](docs/adr/0003-cognito-for-users-own-oauth-for-clients.md))                                              |
+| Sync          | Lambda container image with Playwright + Chromium, started by one EventBridge Scheduler schedule per Connection | Signs in to one institution, waits for a Challenge if one appears, stores what it read ([ADR 0001](docs/adr/0001-lambda-one-connection-per-run.md), [ADR 0004](docs/adr/0004-headless-browser-for-every-institution.md)) |
+| Storage       | DynamoDB                                                                                                        | All data. Institution credentials are envelope-encrypted with KMS; only the sync Lambda's role may decrypt                                                                                                               |
+| User sign-in  | Cognito                                                                                                         | Users only. Clients never get Cognito tokens                                                                                                                                                                             |
+| Notifications | Web Push, SES email                                                                                             | Challenges and failed syncs                                                                                                                                                                                              |
 
 Clients pull changes with a cursor; nothing is pushed to them.
 
@@ -34,24 +34,24 @@ Clients pull changes with a cursor; nothing is pushed to them.
 Clean architecture, with each layer its own workspace package. Bun installs with `linker = "isolated"`, so a package can import only what its `package.json` declares: the dependency direction is enforced by the package graph, not by review.
 
 ```
-packages/
-  domain/            entities, value objects, rules. Depends on nothing.
-  usecase/           application logic and the ports it needs (repositories, Scraper, ...). Depends on domain.
-  infrastructure/    DynamoDB repositories, AppSync JS resolvers, Playwright scrapers, KMS, Cognito, SES.
-                     Implements usecase ports. Depends on usecase and domain.
-apps/
-  graphql-resolvers/ AppSync Lambda resolvers and schema.graphql
-  client-api/        OAuth endpoints and the REST data API
-  sync/              the sync Lambda and its container image
-  web/               Next.js static export
-infra/               AWS CDK app for every stage
+domain/          entities, value objects, rules. Depends on nothing.
+usecase/         application logic and the ports it needs (repositories, Scraper, ...). Depends on domain.
+infrastructure/  DynamoDB repositories, AppSync JS resolvers, Playwright scrapers, KMS, Cognito, SES.
+                 Implements usecase ports. Depends on usecase and domain.
+user-api/        the API the web app calls: AppSync Lambda resolvers and schema.graphql
+client-api/      the API Clients call: OAuth endpoints and the REST data API
+sync/            syncs one Connection from its institution; ships as a container image
+web/             the User's screens, a Next.js static export
+deploy/          AWS CDK app for every stage
 ```
 
-- `apps/*` except `web` are presentation: they translate between their transport and usecase calls, and each is the composition root that builds infrastructure implementations and hands them to usecases. No business rules live in them.
+- Directories are named for what they do, never for the runtime they run on, and sit flat at the top level.
+- `user-api`, `client-api` and `sync` are presentation: they translate between their transport and usecase calls, and each is the composition root that builds infrastructure implementations and hands them to usecases. No business rules live in them.
+- `web` is outside the layers. It reaches the backend only through `schema.graphql`.
 - Persistence is always reached through a repository port defined in `usecase`.
 - AppSync JS resolvers live in `infrastructure` beside the table layout they read. Use them only for reads that involve no domain rules; they restrict every query to the caller's Cognito user ID. Anything that applies a rule goes through a Lambda resolver and a usecase.
 - One scraper per institution implements the `Scraper` port.
-- `schema.graphql` is the contract between the web app and the resolvers. Both generate their TypeScript types from it with GraphQL Code Generator; generated files are not committed.
+- `schema.graphql` is the contract between `web` and `user-api`. Both generate their TypeScript types from it with GraphQL Code Generator; generated files are not committed.
 
 ## Conventions
 
@@ -69,5 +69,5 @@ bun fmt                 # format
 bun check               # type check
 bunx biome lint         # lint
 bun run test            # Vitest (`bun test` is Bun's own runner; don't use it)
-bunx cdk deploy -c stage=dev
+bunx cdk deploy -c stage=dev  # from deploy/
 ```
