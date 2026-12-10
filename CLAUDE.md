@@ -47,7 +47,7 @@ deploy/          AWS CDK app for every stage
 
 - Directories are named for what they do, never for the runtime they run on, and sit flat at the top level.
 - `user-api`, `client-api` and `sync` are presentation: they translate between their transport and usecase calls, and each is the composition root that builds infrastructure implementations and hands them to usecases. No business rules live in them.
-- `web` is outside the layers. It reaches the backend only through `schema.graphql`.
+- `web` is outside the layers. It depends only on ports it defines itself, named for what the screens need in the glossary's terms (such as a User's Connections, or the signed-in session), never for the system behind them. Production implementations call `user-api` over GraphQL, through `schema.graphql`, or sign in with Cognito; end-to-end tests swap in in-memory ones. Screens never call GraphQL or Cognito directly.
 - Persistence is always reached through a repository port defined in `usecase`.
 - AppSync JS resolvers live in `infrastructure` beside the table layout they read. Use them only for reads that involve no domain rules; they restrict every query to the caller's Cognito user ID. Anything that applies a rule goes through a Lambda resolver and a usecase.
 - One scraper per institution implements the `Scraper` port.
@@ -58,8 +58,26 @@ deploy/          AWS CDK app for every stage
 - TypeScript everywhere, `strict: true`.
 - Code, comments, docs, ADRs and the glossary are in English. Japanese appears only as UI copy and as UI labels in the glossary.
 - Credentials and other secrets never reach logs, errors or responses. Once stored, a credential is never shown again, to the User or to a Client.
-- Domain rules are pure functions with unit tests. Repositories are tested against DynamoDB Local.
-- Scrapers are tested by replaying Playwright HAR recordings of real sessions. Before committing a recording, mask account numbers, amounts, names and merchants, and strip whatever the scraper does not read.
+
+## Testing
+
+Each kind of test cuts at a different boundary. What it does not run for real, it replaces as the table says.
+
+| Test                                           | Runs for real                                                                                                                                 | Replaced                                                  |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| Domain                                         | the pure rule functions                                                                                                                       | nothing; the domain has no I/O                            |
+| Usecase                                        | usecase and domain                                                                                                                            | every port, with in-memory implementations                |
+| Repository                                     | the repository against DynamoDB Local                                                                                                         | nothing                                                   |
+| Scraper                                        | the scraper in Playwright + Chromium                                                                                                          | the institution's site, with a HAR recording              |
+| Entry point (`user-api`, `client-api`, `sync`) | the handler, called directly from Vitest with an event shaped like the real one (AppSync, API Gateway v2, Scheduler), plus usecase and domain | every port, with in-memory implementations; Lambda itself |
+| End to end                                     | `web` in a browser, with Playwright Test                                                                                                      | every `web` port, with in-memory implementations          |
+| Smoke, after each deploy to `dev`              | everything, on AWS                                                                                                                            | nothing                                                   |
+
+- DynamoDB Local is used only where DynamoDB's own behavior is what is under test (conditional writes, indexes). Neither AppSync nor Cognito has a free local emulator, so they are exercised only by the smoke tests.
+- An entry point keeps wiring and work apart: one part builds the production implementations from the environment, the other takes them as arguments and handles the event. Tests call the second.
+- Smoke tests sign in as a test User and check what only the deployed stack can show: AppSync JS resolvers, including that a User never sees another User's data; Cognito authorization; the CDK wiring and IAM; and that the sync container image starts.
+- Before committing a HAR recording, mask account numbers, amounts, names and merchants, and strip whatever the scraper does not read.
+- End-to-end tests cover the screens, not `user-api`; the contract between them rests on the types generated from `schema.graphql`. They run on every pull request.
 
 ## Commands
 
