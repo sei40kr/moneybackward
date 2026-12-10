@@ -5,6 +5,7 @@ in
 inputs.git-hooks.lib.${pkgs.stdenv.hostPlatform.system}.run {
   src = inputs.self;
   hooks = {
+    actionlint.enable = true;
     nil.enable = true;
     statix.enable = true;
     treefmt = {
