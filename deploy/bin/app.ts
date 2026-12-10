@@ -1,4 +1,5 @@
 import { App, Stack } from "aws-cdk-lib";
+import { DataTable } from "../lib/table";
 
 const STAGES = ["dev", "prod"] as const;
 
@@ -10,4 +11,5 @@ if (!STAGES.includes(stage)) {
   );
 }
 
-new Stack(app, `MoneyBackward-${stage}`);
+const stack = new Stack(app, `MoneyBackward-${stage}`);
+new DataTable(stack, "Table", { prod: stage === "prod" });
