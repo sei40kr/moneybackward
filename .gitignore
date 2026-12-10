@@ -4,3 +4,13 @@ node_modules/
 out/
 next-env.d.ts
 cdk.out/
+
+# direnv
+.direnv/
+
+# nix
+result
+result-*
+
+# git-hooks.nix
+/.pre-commit-config.yaml

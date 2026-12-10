@@ -63,11 +63,14 @@ deploy/          AWS CDK app for every stage
 
 ## Commands
 
+Tools come from the Nix devshell (`nix develop`, or direnv via `.envrc`), which also installs the git pre-commit hooks: treefmt, `biome lint`, nil and statix.
+
 ```
 bun install
-bun fmt                 # format
+nix fmt                 # format: treefmt runs bun fmt and nixfmt
 bun check               # type check
-bunx biome lint         # lint
+biome lint              # lint
 bun run test            # Vitest (`bun test` is Bun's own runner; don't use it)
+nix flake check         # every pre-commit hook over the whole tree
 bunx cdk deploy -c stage=dev  # from deploy/
 ```
