@@ -1,0 +1,11 @@
+{
+  "name": "@moneybackward/usecase",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@moneybackward/domain": "workspace:*"
+  }
+}

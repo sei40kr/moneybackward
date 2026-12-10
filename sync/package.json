@@ -1,0 +1,13 @@
+{
+  "name": "@moneybackward/sync",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@moneybackward/domain": "workspace:*",
+    "@moneybackward/usecase": "workspace:*",
+    "@moneybackward/infrastructure": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12"
+  }
+}
