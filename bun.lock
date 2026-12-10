@@ -33,6 +33,9 @@
     },
     "domain": {
       "name": "@moneybackward/domain",
+      "devDependencies": {
+        "vitest": "^5.1.2",
+      },
     },
     "infrastructure": {
       "name": "@moneybackward/infrastructure",
