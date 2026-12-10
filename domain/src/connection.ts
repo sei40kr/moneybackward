@@ -5,7 +5,7 @@ import {
   isExpired,
   newChallenge,
 } from "./challenge";
-import type { Institution } from "./institution";
+import { INSTITUTION_PROFILES, type Institution } from "./institution";
 import { err, ok, type Result } from "./result";
 import type { UserId } from "./user";
 
@@ -22,12 +22,19 @@ export type Connection = {
 };
 
 /** Failures only the User can fix. Scheduled syncs stop until the User acts. */
-const PAUSE_REASONS = ["credentialsRejected", "consentRequired"] as const;
+export const PAUSE_REASONS = [
+  "credentialsRejected",
+  "consentRequired",
+] as const;
 export type PauseReason = (typeof PAUSE_REASONS)[number];
 
 /** Failures the next scheduled sync may get past on its own. */
-export type FailureReason =
-  "siteChanged" | "institutionUnavailable" | "challengeUnanswered";
+export const FAILURE_REASONS = [
+  "siteChanged",
+  "institutionUnavailable",
+  "challengeUnanswered",
+] as const;
+export type FailureReason = (typeof FAILURE_REASONS)[number];
 
 export type SyncFailure = PauseReason | FailureReason;
 
@@ -41,6 +48,21 @@ export type ConnectionStatus =
   | { kind: "awaitingChallenge"; challenge: Challenge }
   | { kind: "failing"; reason: FailureReason }
   | { kind: "paused"; reason: PauseReason };
+
+/** The longest name a Connection takes, in characters. */
+export const CONNECTION_NAME_MAX_LENGTH = 50;
+
+/** The name a User gave a Connection, trimmed; a blank one takes the Institution's name. */
+export function connectionName(
+  name: string,
+  institution: Institution,
+): Result<string, "nameTooLong"> {
+  const trimmed = name.trim();
+  if ([...trimmed].length > CONNECTION_NAME_MAX_LENGTH) {
+    return err("nameTooLong");
+  }
+  return ok(trimmed || INSTITUTION_PROFILES[institution].name);
+}
 
 export function newConnection(
   id: ConnectionId,

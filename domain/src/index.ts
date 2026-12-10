@@ -1,4 +1,10 @@
-export type { Account, AccountId, Balance } from "./account";
+export {
+  ACCOUNT_KINDS,
+  type Account,
+  type AccountId,
+  type AccountKind,
+  type Balance,
+} from "./account";
 export {
   type CalendarDate,
   calendarDate,
@@ -15,20 +21,34 @@ export {
 } from "./challenge";
 export {
   answerableChallenge,
+  CONNECTION_NAME_MAX_LENGTH,
   type Connection,
   type ConnectionId,
   type ConnectionStatus,
+  connectionName,
+  FAILURE_REASONS,
   type FailureReason,
   failSync,
   isScheduled,
   newConnection,
+  PAUSE_REASONS,
   type PauseReason,
   raiseChallenge,
   succeedSync,
   type SyncFailure,
   updateCredentials,
 } from "./connection";
-export { INSTITUTIONS, type Institution } from "./institution";
+export {
+  CREDENTIAL_MAX_LENGTH,
+  type CredentialField,
+  type Credentials,
+  type CredentialsError,
+  credentials,
+  INSTITUTION_PROFILES,
+  INSTITUTIONS,
+  type Institution,
+  type InstitutionProfile,
+} from "./institution";
 export { yen, type Yen } from "./money";
 export { err, ok, type Result } from "./result";
 export {
