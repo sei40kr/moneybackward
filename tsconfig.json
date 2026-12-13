@@ -20,6 +20,9 @@
       "path": "web"
     },
     {
+      "path": "web/tsconfig.sw.json"
+    },
+    {
       "path": "deploy"
     },
     {

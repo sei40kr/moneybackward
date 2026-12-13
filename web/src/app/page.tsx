@@ -1,5 +1,6 @@
-import { Heading } from "@chakra-ui/react";
+import { redirect } from "next/navigation";
+import { CONNECTIONS } from "../routes";
 
 export default function Home() {
-  return <Heading>MoneyBackward</Heading>;
+  redirect(CONNECTIONS);
 }

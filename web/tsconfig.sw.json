@@ -1,0 +1,8 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "lib": ["webworker", "es2023"]
+  },
+  "include": ["src/sw.ts"]
+}
