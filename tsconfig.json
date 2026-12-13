@@ -21,6 +21,9 @@
     },
     {
       "path": "deploy"
+    },
+    {
+      "path": "tsconfig.tools.json"
     }
   ]
 }

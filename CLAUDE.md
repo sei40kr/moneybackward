@@ -55,6 +55,10 @@ deploy/          AWS CDK app for every stage
 - Code, comments, docs, ADRs and the glossary are in English. Japanese appears only as UI copy and as UI labels in the glossary.
 - The code is the spec. Docs hold only what the code cannot say, such as why a decision was made, or what is not built yet; they never restate the code.
 - Credentials and other secrets never reach logs, errors or responses. Once stored, a credential is never shown again, to the User or to a Client.
+- No deprecated API, in any package.
+- In `web`, build screens from Chakra UI's own components, imported by name from `@chakra-ui/react`. Where Chakra ships a snippet for the job (`bunx @chakra-ui/cli snippet add <name>`, into `web/src/components/ui/`), use the snippet. Never style a native element through the `chakra` factory. Draw icons with Chakra's `Icon` and react-icons; never hand-write an `<svg>`. The Chakra UI skills cover the API.
+- In `web`, forms use react-hook-form.
+- In `web`, write React by the `vercel-react-best-practices` skill. Its server-side rules do not apply: `web` is a static export with no server.
 
 ## Testing
 
@@ -82,6 +86,7 @@ Tools come from the Nix devshell (`nix develop`, or direnv via `.envrc`), which 
 
 ```
 bun install
+bunx skills install     # the agent skills skills-lock.json pins, into .claude/skills/
 nix fmt                 # format: treefmt runs bun fmt and nixfmt
 bun check               # type check
 biome lint              # lint

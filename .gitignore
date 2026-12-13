@@ -4,6 +4,8 @@ node_modules/
 out/
 next-env.d.ts
 cdk.out/
+test-results/
+playwright-report/
 
 # direnv
 .direnv/
@@ -14,3 +16,13 @@ result-*
 
 # git-hooks.nix
 /.pre-commit-config.yaml
+
+# Claude Code
+.claude/worktrees/
+
+# restored from skills-lock.json by `bunx skills install`
+.agents/skills/
+.claude/skills/
+
+# written by Next.js on every typegen and build
+web/AGENTS.md

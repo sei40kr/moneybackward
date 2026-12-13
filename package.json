@@ -12,10 +12,16 @@
     "deploy"
   ],
   "scripts": {
-    "test": "vitest run --passWithNoTests"
+    "check": "bun check --no-script -p tsconfig.json && node scripts/check-deprecated.ts",
+    "test": "vitest run --passWithNoTests",
+    "e2e": "bun run --cwd web e2e",
+    "smoke": "vitest run --config deploy/smoke/vitest.config.ts",
+    "postinstall": "bun run --cwd user-api codegen && bun run --cwd web codegen"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "skills": "^1.10.1",
+    "typescript": "7.0.2",
     "vitest": "^5.1.2"
   }
 }
