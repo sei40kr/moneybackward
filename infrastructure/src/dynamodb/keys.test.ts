@@ -1,11 +1,19 @@
-import type {
-  AccountId,
-  CalendarDate,
-  DateRange,
-  TransactionId,
+import {
+  type AccountId,
+  accountId,
+  type CalendarDate,
+  connectionId,
+  type DateRange,
+  type TransactionId,
+  transactionId,
 } from "@moneybackward/domain";
 import { describe, expect, it } from "vitest";
-import { transactionIdFactory } from "./ids";
+import {
+  newAccountId,
+  newChallengeId,
+  newConnectionId,
+  transactionIdFactory,
+} from "./ids";
 import {
   balanceSk,
   balanceSkPrefix,
@@ -104,5 +112,20 @@ describe("transactionIdFactory", () => {
     const first = next();
     now += 1;
     expect(first < next()).toBe(true);
+  });
+});
+
+describe("minted IDs", () => {
+  it.each([
+    ["Connection", newConnectionId, connectionId],
+    ["Account", newAccountId, accountId],
+    ["Transaction", transactionIdFactory(), transactionId],
+  ])("give a %s an ID the domain parses", (_, mint, parse) => {
+    const id = mint();
+    expect(parse(id)).toEqual({ ok: true, value: id });
+  });
+
+  it("give a Challenge a ULID", () => {
+    expect(newChallengeId()).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
   });
 });

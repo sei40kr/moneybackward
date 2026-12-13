@@ -20,6 +20,11 @@ export function text(value: unknown, what: string): string {
   return value;
 }
 
+export function bytes(value: unknown, what: string): Uint8Array {
+  if (!(value instanceof Uint8Array)) throw new Error(`${what} is not binary`);
+  return value;
+}
+
 export function list(value: unknown, what: string): unknown[] {
   if (!Array.isArray(value)) throw new Error(`${what} is not a list`);
   return value;

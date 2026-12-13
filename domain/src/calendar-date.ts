@@ -35,3 +35,32 @@ export function dateRange(
 export function includes(range: DateRange, date: CalendarDate): boolean {
   return range.from <= date && date <= range.to;
 }
+
+/** The day `days` after `date`, or before it when negative. */
+export function addDays(date: CalendarDate, days: number): CalendarDate {
+  const at = new Date(`${date}T00:00:00Z`);
+  at.setUTCDate(at.getUTCDate() + days);
+  // The slice of an ISO instant is always a valid YYYY-MM-DD.
+  return at.toISOString().slice(0, 10) as CalendarDate;
+}
+
+/** The day `at` falls on, on the Japanese calendar. */
+export function dayInJapan(at: Date): CalendarDate {
+  // Japan keeps no daylight saving. The slice of an ISO instant is always a valid YYYY-MM-DD.
+  return new Date(at.getTime() + 9 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10) as CalendarDate;
+}
+
+/** The fewest days that include every range given; undefined for none. */
+export function spanOf(ranges: readonly DateRange[]): DateRange | undefined {
+  // `YYYY-MM-DD` sorts as text in date order.
+  const days = ranges.flatMap(({ from, to }) => [from, to]).sort();
+  const [from] = days;
+  const to = days.at(-1);
+  return from && to && { from, to };
+}
+
+export function overlaps(a: DateRange, b: DateRange): boolean {
+  return a.from <= b.to && b.from <= a.to;
+}

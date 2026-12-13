@@ -18,11 +18,40 @@ export type CredentialField = {
   secret: boolean;
 };
 
+/**
+ * One way an Institution's sign-in identifies the User, such as a branch and account number or a
+ * contract number, and the Credential Fields it asks for. Two ways may share a field, such as the
+ * password.
+ */
+export type SignInMethod = {
+  /** Stored with the Credentials, so the sync signs in the same way. */
+  id: string;
+  /** UI label. */
+  label: string;
+  /** In the order to ask. */
+  credentialFields: readonly CredentialField[];
+};
+
+/**
+ * A color such as `#0F766E`. The type checks only the `#`; the domain's tests check the six hex
+ * digits.
+ */
+export type HexColor = `#${string}`;
+
 export type InstitutionProfile = {
   /** UI name, and the name of a Connection the User leaves unnamed. */
   name: string;
-  credentialFields: readonly CredentialField[];
+  /** Shown where a logo would be: the screens have no logo. */
+  brandColor: HexColor;
+  /** In the order to offer; the first is the one most Users have. */
+  signInMethods: readonly [SignInMethod, ...SignInMethod[]];
 };
+
+const field = (name: string, label: string, secret = false) => ({
+  name,
+  label,
+  secret,
+});
 
 export const INSTITUTION_PROFILES: Readonly<
   Record<Institution, InstitutionProfile>
@@ -30,16 +59,26 @@ export const INSTITUTION_PROFILES: Readonly<
   // Signs in nowhere; offered only where the deploy enables it, never in prod.
   demo: {
     name: "デモ銀行",
-    credentialFields: [
-      { name: "loginId", label: "ログインID", secret: false },
-      { name: "password", label: "ログインパスワード", secret: true },
+    brandColor: "#0F766E",
+    signInMethods: [
+      {
+        id: "loginId",
+        label: "ログインID",
+        credentialFields: [
+          field("loginId", "ログインID"),
+          field("password", "ログインパスワード", true),
+        ],
+      },
     ],
   },
 };
 
-/** The value of each of an Institution's Credential Fields, by field name. */
+/** The Sign-in Method the User chose, and the value of each of its Credential Fields by name. */
 export type Credentials = Brand<
-  Readonly<Record<string, string>>,
+  Readonly<{
+    signInMethod: string;
+    values: Readonly<Record<string, string>>;
+  }>,
   "Credentials"
 >;
 
@@ -47,15 +86,25 @@ export type Credentials = Brand<
 export const CREDENTIAL_MAX_LENGTH = 256;
 
 export type CredentialsError =
-  "missingCredential" | "unknownCredential" | "credentialTooLong";
+  | "unknownSignInMethod"
+  | "missingCredential"
+  | "unknownCredential"
+  | "credentialTooLong";
 
-/** Checks submitted values against the Institution's Credential Fields. Values are kept as typed. */
+/**
+ * Checks submitted values against the Credential Fields of the Sign-in Method chosen, and no
+ * other's. Values are kept as typed.
+ */
 export function credentials(
   institution: Institution,
+  signInMethod: string,
   submitted: Readonly<Record<string, string>>,
 ): Result<Credentials, CredentialsError> {
-  const fields = INSTITUTION_PROFILES[institution].credentialFields;
-  const names = new Set(fields.map((field) => field.name));
+  const method = INSTITUTION_PROFILES[institution].signInMethods.find(
+    ({ id }) => id === signInMethod,
+  );
+  if (!method) return err("unknownSignInMethod");
+  const names = new Set(method.credentialFields.map((field) => field.name));
   if (Object.keys(submitted).some((name) => !names.has(name))) {
     return err("unknownCredential");
   }
@@ -66,5 +115,12 @@ export function credentials(
     (value) => [...value].length > CREDENTIAL_MAX_LENGTH,
   )
     ? err("credentialTooLong")
-    : ok(submitted as Credentials);
+    : ok({ signInMethod, values: submitted } as Credentials);
 }
+
+/**
+ * What an Institution's site left in the sync's browser once signed in, its cookies and storage,
+ * so the next sync's browser is one the Institution has seen before. Opaque outside the
+ * Institution's Scraper, and as secret as the Credentials.
+ */
+export type RememberedDevice = Brand<string, "RememberedDevice">;

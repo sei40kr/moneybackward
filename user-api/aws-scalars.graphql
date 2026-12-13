@@ -1,0 +1,9 @@
+# AppSync's built-in scalars and directives, which its schema must not declare; only GraphQL Code
+# Generator reads this.
+scalar AWSDateTime
+scalar AWSDate
+directive @aws_iam on FIELD_DEFINITION | OBJECT
+directive @aws_cognito_user_pools(
+  cognito_groups: [String]
+) on FIELD_DEFINITION | OBJECT
+directive @aws_subscribe(mutations: [String]) on FIELD_DEFINITION

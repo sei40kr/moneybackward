@@ -9,8 +9,21 @@ import {
 } from "./index";
 
 describe("an Institution", () => {
-  it.each(INSTITUTIONS)("%s asks for at least one Credential Field", (id) => {
-    expect(INSTITUTION_PROFILES[id].credentialFields.length).toBeGreaterThan(0);
+  it.each(INSTITUTIONS)(
+    "%s asks for at least one Credential Field in each Sign-in Method, under its own id",
+    (id) => {
+      const methods = INSTITUTION_PROFILES[id].signInMethods;
+      expect(new Set(methods.map((method) => method.id)).size).toBe(
+        methods.length,
+      );
+      for (const method of methods) {
+        expect(method.credentialFields.length).toBeGreaterThan(0);
+      }
+    },
+  );
+
+  it.each(INSTITUTIONS)("%s has a Brand Color of six hex digits", (id) => {
+    expect(INSTITUTION_PROFILES[id].brandColor).toMatch(/^#[0-9A-F]{6}$/i);
   });
 });
 
@@ -19,16 +32,22 @@ describe("Credentials", () => {
   const password = "correct horse";
 
   it("are accepted when every Credential Field has a value, kept as typed", () => {
-    expect(credentials("demo", { loginId, password: ` ${password} ` })).toEqual(
-      { ok: true, value: { loginId, password: ` ${password} ` } },
-    );
+    expect(
+      credentials("demo", "loginId", { loginId, password: ` ${password} ` }),
+    ).toEqual({
+      ok: true,
+      value: {
+        signInMethod: "loginId",
+        values: { loginId, password: ` ${password} ` },
+      },
+    });
   });
 
   it.each([
     ["absent", { loginId }],
     ["blank", { loginId, password: "  " }],
   ])("are refused when a field is %s", (_, submitted) => {
-    expect(credentials("demo", submitted)).toEqual({
+    expect(credentials("demo", "loginId", submitted)).toEqual({
       ok: false,
       error: "missingCredential",
     });
@@ -36,17 +55,27 @@ describe("Credentials", () => {
 
   it("are refused when a value is longer than the limit, counted in characters", () => {
     const at = "🔑".repeat(CREDENTIAL_MAX_LENGTH);
-    expect(credentials("demo", { loginId, password: at }).ok).toBe(true);
-    expect(credentials("demo", { loginId, password: `${at}x` })).toEqual({
+    expect(credentials("demo", "loginId", { loginId, password: at }).ok).toBe(
+      true,
+    );
+    expect(
+      credentials("demo", "loginId", { loginId, password: `${at}x` }),
+    ).toEqual({
       ok: false,
       error: "credentialTooLong",
     });
   });
 
   it("are refused with a field the Institution does not ask for", () => {
-    expect(credentials("demo", { loginId, password, pin: "1234" })).toEqual({
+    expect(
+      credentials("demo", "loginId", { loginId, password, pin: "1234" }),
+    ).toEqual({ ok: false, error: "unknownCredential" });
+  });
+
+  it("are refused for a Sign-in Method the Institution does not offer", () => {
+    expect(credentials("demo", "contract", { loginId, password })).toEqual({
       ok: false,
-      error: "unknownCredential",
+      error: "unknownSignInMethod",
     });
   });
 });

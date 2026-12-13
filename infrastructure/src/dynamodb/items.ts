@@ -3,31 +3,46 @@ import {
   ACCOUNT_KINDS,
   type AccountId,
   type Balance,
+  billingMonth,
+  CHALLENGE_KINDS,
   type Challenge,
-  type ChallengeImageId,
+  type ChallengeId,
   type Connection,
   type ConnectionId,
   type ConnectionStatus,
   FAILURE_REASONS,
   type FailureReason,
-  type Institution,
+  INSTITUTIONS,
   PAUSE_REASONS,
   type PauseReason,
+  type RequestId,
   type Revision,
+  type Statement,
+  type SyncFailure,
+  type SyncTime,
   type Transaction,
   type TransactionId,
   type TransactionStatus,
   type UserId,
 } from "@moneybackward/domain";
+import type {
+  CredentialsOwner,
+  SealedCredentials,
+} from "@moneybackward/usecase";
 import {
   accountSk,
   balanceSk,
   connectionSk,
+  credentialsSk,
+  requestSk,
+  statementSk,
+  transactionGsi1,
   transactionSk,
   userPk,
 } from "./keys";
 import {
   amount,
+  bytes,
   day,
   expectType,
   type Item,
@@ -51,23 +66,32 @@ type StatusItem =
   | {
       kind: "awaitingChallenge";
       challenge: {
-        prompt:
-          { kind: "oneTimePassword" } | { kind: "captcha"; image: string };
+        id: string;
+        kind: Challenge["kind"];
+        hint?: string;
         expiresAt: string;
+        /** Absent from items saved before images had generations: 0. */
+        imageGeneration?: number;
+        /** An approval's alone. */
+        qrCode?: boolean;
       };
     }
   | { kind: "failing"; reason: FailureReason }
-  | { kind: "paused"; reason: PauseReason };
+  | { kind: "paused"; reason: PauseReason }
+  | { kind: "deleting"; since: string }
+  | { kind: "deletionFailed" };
 
 export type ConnectionItem = Keyed<"Connection"> & {
   institution: string;
   name: string;
   status: StatusItem;
   lastSucceededAt?: string;
+  syncTime: SyncTime;
+  notifiedFailure?: SyncFailure;
 };
 
 export function connectionToItem(connection: Connection): ConnectionItem {
-  const { status, lastSucceededAt } = connection;
+  const { status, lastSucceededAt, notifiedFailure } = connection;
   return {
     PK: userPk(connection.userId),
     SK: connectionSk(connection.id),
@@ -76,15 +100,13 @@ export function connectionToItem(connection: Connection): ConnectionItem {
     name: connection.name,
     status:
       status.kind === "awaitingChallenge"
-        ? {
-            kind: status.kind,
-            challenge: {
-              prompt: status.challenge.prompt,
-              expiresAt: status.challenge.expiresAt.toISOString(),
-            },
-          }
-        : status,
+        ? { kind: status.kind, challenge: challengeToItem(status.challenge) }
+        : status.kind === "deleting"
+          ? { kind: status.kind, since: status.since.toISOString() }
+          : status,
     ...(lastSucceededAt && { lastSucceededAt: lastSucceededAt.toISOString() }),
+    syncTime: connection.syncTime,
+    ...(notifiedFailure && { notifiedFailure }),
   };
 }
 
@@ -93,14 +115,47 @@ export function connectionFromItem(item: Item): Connection {
   return {
     id: keyPart(item, "SK", "CONNECTION#") as ConnectionId,
     userId: userOf(item),
-    // shortcut: INSTITUTIONS is empty until the first Scraper lands; check membership then.
-    institution: text(item.institution, "institution") as Institution,
+    institution: oneOf(INSTITUTIONS, item.institution, "institution"),
     name: text(item.name, "name"),
     status: statusFromItem(item.status),
     lastSucceededAt:
       item.lastSucceededAt === undefined
         ? undefined
         : instant(item.lastSucceededAt, "lastSucceededAt"),
+    syncTime: syncTimeFromItem(item.syncTime),
+    notifiedFailure:
+      item.notifiedFailure === undefined
+        ? undefined
+        : oneOf(
+            [...PAUSE_REASONS, ...FAILURE_REASONS],
+            item.notifiedFailure,
+            "notifiedFailure",
+          ),
+  };
+}
+
+function syncTimeFromItem(value: unknown): SyncTime {
+  // Saved before Connections had one; automatic derives from the ID, so it loses nothing.
+  if (value === undefined) return { kind: "automatic" };
+  const syncTime = record(value, "syncTime");
+  if (syncTime.kind === "automatic") return { kind: "automatic" };
+  if (syncTime.kind !== "chosen") throw new Error("syncTime.kind is unknown");
+  const at = record(syncTime.at, "syncTime.at");
+  const part = (key: "hour" | "minute", below: number) => {
+    const value = at[key];
+    if (
+      typeof value === "number" &&
+      Number.isInteger(value) &&
+      value >= 0 &&
+      value < below
+    ) {
+      return value;
+    }
+    throw new Error(`syncTime.at.${key} is out of range`);
+  };
+  return {
+    kind: "chosen",
+    at: { hour: part("hour", 24), minute: part("minute", 60) },
   };
 }
 
@@ -124,32 +179,112 @@ function statusFromItem(value: unknown): ConnectionStatus {
         kind: "paused",
         reason: oneOf(PAUSE_REASONS, status.reason, "status.reason"),
       };
+    case "deleting":
+      return { kind: "deleting", since: instant(status.since, "status.since") };
+    case "deletionFailed":
+      return { kind: "deletionFailed" };
     default:
       throw new Error("status.kind is unknown");
   }
 }
 
+function challengeToItem(challenge: Challenge) {
+  const { id, kind, hint, expiresAt, imageGeneration } = challenge;
+  return {
+    id,
+    kind,
+    ...(hint !== undefined && { hint }),
+    expiresAt: expiresAt.toISOString(),
+    imageGeneration,
+    ...(challenge.kind === "approval" && { qrCode: challenge.qrCode }),
+  };
+}
+
 function challengeFromItem(value: unknown): Challenge {
   const challenge = record(value, "challenge");
-  const prompt = record(challenge.prompt, "challenge.prompt");
-  const expiresAt = instant(challenge.expiresAt, "challenge.expiresAt");
-  if (prompt.kind === "oneTimePassword") {
-    return { prompt: { kind: "oneTimePassword" }, expiresAt };
+  const common = {
+    id: text(challenge.id, "challenge.id") as ChallengeId,
+    hint:
+      challenge.hint === undefined
+        ? undefined
+        : text(challenge.hint, "challenge.hint"),
+    expiresAt: instant(challenge.expiresAt, "challenge.expiresAt"),
+    imageGeneration: generation(challenge.imageGeneration),
+  };
+  const kind = oneOf(CHALLENGE_KINDS, challenge.kind, "challenge.kind");
+  if (kind === "question") {
+    return { ...common, kind, hint: text(challenge.hint, "challenge.hint") };
   }
-  if (prompt.kind === "captcha") {
-    const image = text(prompt.image, "challenge.prompt.image");
-    return {
-      prompt: { kind: "captcha", image: image as ChallengeImageId },
-      expiresAt,
-    };
+  if (kind !== "approval") return { ...common, kind };
+  if (typeof challenge.qrCode !== "boolean") {
+    throw new Error("challenge.qrCode is not a boolean");
   }
-  throw new Error("challenge.prompt.kind is unknown");
+  return { ...common, kind, qrCode: challenge.qrCode };
 }
+
+function generation(value: unknown): number {
+  if (value === undefined) return 0;
+  if (!Number.isSafeInteger(value) || (value as number) < 0) {
+    throw new Error("challenge.imageGeneration is not a count");
+  }
+  return value as number;
+}
+
+// Credentials
+
+export type CredentialsItem = Keyed<"Credentials"> & SealedCredentials;
+
+export function credentialsToItem(
+  owner: CredentialsOwner,
+  sealed: SealedCredentials,
+): CredentialsItem {
+  return {
+    PK: userPk(owner.userId),
+    SK: credentialsSk(owner.connectionId),
+    type: "Credentials",
+    ciphertext: sealed.ciphertext,
+    iv: sealed.iv,
+    tag: sealed.tag,
+    encryptedDataKey: sealed.encryptedDataKey,
+  };
+}
+
+export function credentialsFromItem(item: Item): SealedCredentials {
+  expectType(item, "Credentials");
+  return sealedFrom(item);
+}
+
+/**
+ * The Remembered Device sealed on a Credentials item, under REMEMBERED_DEVICE (docs/adr/0018), or
+ * undefined when none is kept.
+ */
+export function rememberedDeviceFromItem(
+  item: Item,
+): SealedCredentials | undefined {
+  expectType(item, "Credentials");
+  const sealed = item[REMEMBERED_DEVICE];
+  if (sealed === undefined) return undefined;
+  if (typeof sealed !== "object" || sealed === null) {
+    throw new Error(`${REMEMBERED_DEVICE} is not a map`);
+  }
+  return sealedFrom(sealed as Item);
+}
+
+/** The attribute of a Credentials item that holds its Connection's Remembered Device. */
+export const REMEMBERED_DEVICE = "rememberedDevice";
+
+const sealedFrom = (item: Item): SealedCredentials => ({
+  ciphertext: bytes(item.ciphertext, "ciphertext"),
+  iv: bytes(item.iv, "iv"),
+  tag: bytes(item.tag, "tag"),
+  encryptedDataKey: bytes(item.encryptedDataKey, "encryptedDataKey"),
+});
 
 // Account
 
 export type AccountItem = Keyed<"Account"> & {
   connectionId: string;
+  institutionKeyMac: string;
   kind: Account["kind"];
   name: string;
 };
@@ -160,6 +295,7 @@ export function accountToItem(userId: UserId, account: Account): AccountItem {
     SK: accountSk(account.id),
     type: "Account",
     connectionId: account.connectionId,
+    institutionKeyMac: account.institutionKeyMac,
     kind: account.kind,
     name: account.name,
   };
@@ -170,6 +306,7 @@ export function accountFromItem(item: Item): Account {
   return {
     id: keyPart(item, "SK", "ACCOUNT#") as AccountId,
     connectionId: text(item.connectionId, "connectionId") as ConnectionId,
+    institutionKeyMac: text(item.institutionKeyMac, "institutionKeyMac"),
     kind: oneOf(ACCOUNT_KINDS, item.kind, "kind"),
     name: text(item.name, "name"),
   };
@@ -219,9 +356,14 @@ type RevisionItem = {
 };
 
 export type TransactionItem = Keyed<"Transaction"> & {
+  GSI1PK: string;
+  GSI1SK: string;
   status: TransactionStatusItem;
   revisions: RevisionItem[];
+  offset?: OffsetItem;
 };
+
+export type OffsetItem = { cardAccountId: string; month: string };
 
 export function transactionToItem(
   userId: UserId,
@@ -235,6 +377,7 @@ export function transactionToItem(
       transaction.revisions[0].usedOn,
       transaction.id,
     ),
+    ...transactionGsi1(transaction.id),
     type: "Transaction",
     status:
       status.kind === "posted"
@@ -247,6 +390,7 @@ export function transactionToItem(
       ...revision,
       recordedAt: revision.recordedAt.toISOString(),
     })),
+    ...(transaction.offset && { offset: { ...transaction.offset } }),
   };
 }
 
@@ -264,6 +408,58 @@ export function transactionFromItem(item: Item): Transaction {
     accountId: text(accountId, "SK account") as AccountId,
     status: transactionStatusFromItem(item.status),
     revisions: [current, ...older],
+    ...(item.offset !== undefined && { offset: offsetFromItem(item.offset) }),
+  };
+}
+
+function offsetFromItem(value: unknown) {
+  const offset = record(value, "offset");
+  return {
+    cardAccountId: text(
+      offset.cardAccountId,
+      "offset.cardAccountId",
+    ) as AccountId,
+    month: billingMonthOf(offset.month, "offset.month"),
+  };
+}
+
+const billingMonthOf = (value: unknown, what: string) => {
+  const month = billingMonth(text(value, what));
+  if (!month.ok) throw new Error(`${what} is not a billing month`);
+  return month.value;
+};
+
+// Statement
+
+export type StatementItem = Keyed<"Statement"> & {
+  amount: number;
+  debitOn: string;
+};
+
+export function statementToItem(
+  userId: UserId,
+  statement: Statement,
+): StatementItem {
+  return {
+    PK: userPk(userId),
+    SK: statementSk(statement.accountId, statement.month),
+    type: "Statement",
+    amount: statement.amount,
+    debitOn: statement.debitOn,
+  };
+}
+
+export function statementFromItem(item: Item): Statement {
+  expectType(item, "Statement");
+  const [accountId, month, ...rest] = keyPart(item, "SK", "STATEMENT#").split(
+    "#",
+  );
+  if (rest.length > 0) throw new Error("SK has too many parts");
+  return {
+    accountId: text(accountId, "SK account") as AccountId,
+    month: billingMonthOf(month, "SK month"),
+    amount: amount(item.amount, "amount"),
+    debitOn: day(item.debitOn, "debitOn"),
   };
 }
 
@@ -294,4 +490,47 @@ function transactionStatusFromItem(value: unknown): TransactionStatus {
     default:
       throw new Error("status.kind is unknown");
   }
+}
+
+// Request
+
+/** How long a request is remembered: a resend after that creates again. */
+const REQUEST_TTL_S = 24 * 60 * 60;
+
+/**
+ * What a request did: added a Connection, or replaced its Credentials. Deleting a Connection
+ * deletes the items that name it, found by `id`.
+ */
+export type Done = {
+  kind: "Connection" | "CredentialsReplaced";
+  id: ConnectionId;
+};
+
+export type RequestItem = Keyed<"Request"> &
+  Done & {
+    /** Epoch seconds, when DynamoDB's TTL deletes the item. */
+    deleteAfter: number;
+  };
+
+export function requestToItem(
+  userId: UserId,
+  requestId: RequestId,
+  done: Done,
+  now: Date,
+): RequestItem {
+  return {
+    PK: userPk(userId),
+    SK: requestSk(requestId),
+    type: "Request",
+    ...done,
+    deleteAfter: Math.floor(now.getTime() / 1000) + REQUEST_TTL_S,
+  };
+}
+
+export function doneFromItem(item: Item): Done {
+  expectType(item, "Request");
+  return {
+    kind: oneOf(["Connection", "CredentialsReplaced"], item.kind, "kind"),
+    id: text(item.id, "id") as ConnectionId,
+  };
 }

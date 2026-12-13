@@ -16,5 +16,7 @@
     inputs.blueprint {
       inherit inputs;
       prefix = "nix";
+      # DynamoDB Local, for the repository tests, is the only unfree package.
+      nixpkgs.config.allowUnfreePredicate = pkg: inputs.nixpkgs.lib.getName pkg == "dynamodb-local";
     };
 }

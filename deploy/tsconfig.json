@@ -1,5 +1,15 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": { "composite": true, "types": ["node"] },
-  "include": ["bin", "lib"]
+  // The smoke tests drive the web app's Cognito adapter.
+  "include": [
+    "bin",
+    "lib",
+    "smoke",
+    "../web/src/adapters/cognito/auth.ts",
+    "../web/src/adapters/cognito/config.ts",
+    "../web/src/adapters/screen-api/call.ts",
+    "../web/src/generated/graphql.ts",
+    "../web/src/ports"
+  ]
 }

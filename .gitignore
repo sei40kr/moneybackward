@@ -2,6 +2,7 @@ node_modules/
 *.tsbuildinfo
 .next/
 out/
+out-e2e/
 next-env.d.ts
 cdk.out/
 test-results/
@@ -26,3 +27,6 @@ result-*
 
 # written by Next.js on every typegen and build
 web/AGENTS.md
+
+# built from web/src/sw.ts before every dev and build
+web/public/sw.js

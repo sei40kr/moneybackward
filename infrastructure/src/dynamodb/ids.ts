@@ -1,5 +1,10 @@
-import type { TransactionId } from "@moneybackward/domain";
-import { monotonicFactory } from "ulid";
+import type {
+  AccountId,
+  ChallengeId,
+  ConnectionId,
+  TransactionId,
+} from "@moneybackward/domain";
+import { monotonicFactory, ulid } from "ulid";
 
 /**
  * Monotonic ULIDs: IDs made in the same millisecond still sort in creation order, which the
@@ -8,6 +13,10 @@ import { monotonicFactory } from "ulid";
 export function transactionIdFactory(
   now: () => number = Date.now,
 ): () => TransactionId {
-  const ulid = monotonicFactory();
-  return () => ulid(now()) as TransactionId;
+  const next = monotonicFactory();
+  return () => next(now()) as TransactionId;
 }
+
+export const newConnectionId = () => ulid() as ConnectionId;
+export const newAccountId = () => ulid() as AccountId;
+export const newChallengeId = () => ulid() as ChallengeId;

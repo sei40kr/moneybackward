@@ -3,9 +3,9 @@ import type {
   AccountId,
   Balance,
   CalendarDate,
+  ChallengeId,
   Connection,
   ConnectionId,
-  Institution,
   Revision,
   Transaction,
   TransactionId,
@@ -31,10 +31,12 @@ const at = (iso: string) => new Date(iso);
 const connection: Connection = {
   id: "c1" as ConnectionId,
   userId: user,
-  institution: "bank-a" as Institution,
+  institution: "demo",
   name: "Salary account",
   status: { kind: "healthy" },
   lastSucceededAt: undefined,
+  syncTime: { kind: "automatic" },
+  notifiedFailure: undefined,
 };
 
 describe("Connection", () => {
@@ -51,7 +53,10 @@ describe("Connection", () => {
         status: {
           kind: "awaitingChallenge",
           challenge: {
-            prompt: { kind: "oneTimePassword" },
+            id: "ch1" as ChallengeId,
+            imageGeneration: 0,
+            kind: "oneTimePassword",
+            hint: "末尾 •••• 21 の携帯電話番号に送信されています。",
             expiresAt: at("2026-01-02T03:14:05.000Z"),
           },
         },
@@ -64,15 +69,62 @@ describe("Connection", () => {
         status: {
           kind: "awaitingChallenge",
           challenge: {
-            prompt: { kind: "captcha", image: "img-1" },
+            id: "ch2" as ChallengeId,
+            imageGeneration: 0,
+            kind: "captcha",
+            hint: undefined,
             expiresAt: at("2026-01-02T03:14:05.000Z"),
           },
         },
       },
     ],
     [
+      "awaiting an answer to a question",
+      {
+        ...connection,
+        status: {
+          kind: "awaitingChallenge",
+          challenge: {
+            id: "ch4" as ChallengeId,
+            imageGeneration: 0,
+            kind: "question",
+            hint: "カード裏面のセキュリティコード（3桁）を入力してください。",
+            expiresAt: at("2026-01-02T03:14:05.000Z"),
+          },
+        },
+      },
+    ],
+    ...[true, false].map(
+      (qrCode) =>
+        [
+          `awaiting an approval${qrCode ? " by QR code" : ""}`,
+          {
+            ...connection,
+            status: {
+              kind: "awaitingChallenge",
+              challenge: {
+                id: "ch3" as ChallengeId,
+                imageGeneration: 2,
+                kind: "approval",
+                qrCode,
+                hint: "アプリで承認してください。",
+                expiresAt: at("2026-01-02T03:14:05.000Z"),
+              },
+            },
+          } as Connection,
+        ] as const,
+    ),
+    [
       "failing",
       { ...connection, status: { kind: "failing", reason: "siteChanged" } },
+    ],
+    [
+      "failing, having told the User of another failure",
+      {
+        ...connection,
+        status: { kind: "failing", reason: "institutionUnavailable" },
+        notifiedFailure: "siteChanged",
+      },
     ],
     [
       "paused",
@@ -82,16 +134,77 @@ describe("Connection", () => {
         lastSucceededAt: at("2026-01-01T00:00:00.000Z"),
       },
     ],
+    [
+      "syncing at a time the User chose",
+      {
+        ...connection,
+        syncTime: { kind: "chosen", at: { hour: 0, minute: 59 } },
+      },
+    ],
   ] as [string, Connection][])("survives a round trip: %s", (_, value) => {
     expect(connectionFromItem(connectionToItem(value))).toEqual(value);
+  });
+
+  it("reads an item saved without a sync time as automatic", () => {
+    const { syncTime: _, ...item } = connectionToItem(connection);
+    expect(connectionFromItem(item)).toEqual(connection);
   });
 
   it("leaves lastSucceededAt out while undefined", () => {
     expect(connectionToItem(connection)).not.toHaveProperty("lastSucceededAt");
   });
 
+  it("throws on an Institution MoneyBackward does not support", () => {
+    const item = { ...connectionToItem(connection), institution: "bank-a" };
+    expect(() => connectionFromItem(item)).toThrow();
+  });
+
+  it("reads a Challenge saved before its image had generations as the first", () => {
+    const item = {
+      ...connectionToItem(connection),
+      status: {
+        kind: "awaitingChallenge",
+        challenge: {
+          id: "ch1",
+          kind: "captcha",
+          expiresAt: "2026-01-02T03:14:05.000Z",
+        },
+      },
+    };
+    expect(connectionFromItem(item).status).toMatchObject({
+      challenge: { imageGeneration: 0 },
+    });
+  });
+
+  it("throws on a question without the question", () => {
+    const item = {
+      ...connectionToItem(connection),
+      status: {
+        kind: "awaitingChallenge",
+        challenge: {
+          id: "ch1",
+          kind: "question",
+          expiresAt: "2026-01-02T03:14:05.000Z",
+        },
+      },
+    };
+    expect(() => connectionFromItem(item)).toThrow();
+  });
+
   it("throws on an unknown status", () => {
     const item = { ...connectionToItem(connection), status: { kind: "weird" } };
+    expect(() => connectionFromItem(item)).toThrow();
+  });
+
+  it.each([
+    ["an unknown kind", { kind: "weekly" }],
+    ["an hour past the day", { kind: "chosen", at: { hour: 24, minute: 0 } }],
+    [
+      "a fraction of a minute",
+      { kind: "chosen", at: { hour: 6, minute: 0.5 } },
+    ],
+  ])("throws on %s", (_, syncTime) => {
+    const item = { ...connectionToItem(connection), syncTime };
     expect(() => connectionFromItem(item)).toThrow();
   });
 
@@ -109,6 +222,7 @@ describe("Account", () => {
     const account: Account = {
       id: "a1" as AccountId,
       connectionId: connection.id,
+      institutionKeyMac: "u5hJ0Qm2aJ4tYyQb3Zl5yA2b1N7c0Xr9vW8sT6pK4dE",
       kind: "card",
       name: "Card",
     };
@@ -169,6 +283,13 @@ describe("Transaction", () => {
     ["cancelled", { ...transaction, status: { kind: "cancelled" } }],
   ] as [string, Transaction][])("survives a round trip: %s", (_, value) => {
     expect(transactionFromItem(transactionToItem(user, value))).toEqual(value);
+  });
+
+  it("joins GSI1 under its ID alone", () => {
+    expect(transactionToItem(user, transaction)).toMatchObject({
+      GSI1PK: "TRANSACTION#01J0000000000000000000000A",
+      GSI1SK: "TRANSACTION",
+    });
   });
 
   it("keys the item by the current usage date", () => {

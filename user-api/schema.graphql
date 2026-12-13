@@ -1,0 +1,438 @@
+# The Screen API: the contract between web and user-api. Every field needs a Cognito user pool
+# token, and each answers for the signed-in User only, except publishConnectionChange: only the
+# sync calls it, with IAM (docs/adr/0008).
+
+type Query {
+  "The Institutions a Connection can be added for, in this deploy."
+  institutions: [Institution!]!
+  "The signed-in User's Connections."
+  connections: [Connection!]!
+  "The signed-in User's Accounts, as their Connections' syncs found them."
+  accounts: [Account!]!
+  """
+  The Account's Transactions used from `from` to `to`, both included: the latest usage date first,
+  and the newest Transaction first within a day. None for an Account the User does not hold. A
+  refusal is a GraphQL error whose message is invalidAccountId, invalidDate (a date with a zone) or
+  endsBeforeStart.
+  """
+  transactions(accountId: ID!, from: AWSDate!, to: AWSDate!): [Transaction!]!
+  """
+  One Transaction of the Account found under the Connection; null when the User holds no such one.
+  Any failure's message is internalError.
+  """
+  transaction(connectionId: ID!, accountId: ID!, id: ID!): Transaction
+  "The signed-in User's Sessions, the one used last first."
+  sessions: [Session!]!
+  "When the signed-in User last changed their password; null when MoneyBackward has not seen it."
+  passwordChangedAt: AWSDateTime
+  "How the signed-in User is notified. Any failure's message is internalError."
+  notificationSettings: NotificationSettings!
+}
+
+type Mutation {
+  """
+  Adds a Connection. A refusal is a GraphQL error whose message is one of institutionNotOffered,
+  nameTooLong, unknownSignInMethod, missingCredential, unknownCredential, credentialTooLong or
+  invalidRequestId (not a UUID, or one sent for another request); the screens prevent each one.
+  Any other failure's message is internalError.
+  """
+  addConnection(input: AddConnectionInput!): Connection!
+  """
+  Starts a sync of the Connection now, in the background, and returns the Connection as it stands.
+  A refusal is a GraphQL error whose message is connectionNotFound (no such Connection is the
+  caller's), syncing (a sync of it is running), credentialsRejected (update the credentials
+  first) or deleting (the User deleted it). Any other failure's message is internalError.
+  """
+  syncNow(connectionId: ID!): Connection!
+  """
+  Hands the answer to the sync waiting on the Connection's Challenge, and returns the Connection as
+  it stands; the sync goes on with it. The answer is kept only until the sync reads it. A refusal is
+  a GraphQL error whose message is connectionNotFound, noChallenge (no sync of it waits for one),
+  challengeExpired, challengeAnswered (it was answered or skipped already), wrongKind (it is an
+  approval: approveChallenge answers it), answerMissing or answerTooLong (more than 64
+  characters). Any other failure's message is internalError.
+  """
+  answerChallenge(connectionId: ID!, answer: String!): Connection!
+  """
+  Tells the sync waiting on the Connection's approval that the User approved the sign-in in the
+  Institution's app, and returns the Connection as it stands; the sync goes on. A refusal is a
+  GraphQL error whose message is connectionNotFound, noChallenge, challengeExpired,
+  challengeAnswered or wrongKind (it is not an approval: answerChallenge answers it). Any other
+  failure's message is internalError.
+  """
+  approveChallenge(connectionId: ID!): Connection!
+  """
+  Tells the sync waiting on the Connection's Challenge to stop, and returns the Connection as it
+  stands; the sync ends failing as challengeUnanswered. A refusal is a GraphQL error whose message
+  is connectionNotFound, noChallenge, challengeExpired or challengeAnswered. Any other failure's
+  message is internalError.
+  """
+  skipChallenge(connectionId: ID!): Connection!
+  """
+  Logs the Session out: its refresh token and access tokens stop working (docs/adr/0009). One the
+  User does not hold, gone already, is left as it is. Returns the Sessions left, as Query.sessions
+  lists them. A refusal is a GraphQL error whose message is sessionLoggedOut: the caller's own
+  Session was logged out. Any other failure's message is internalError.
+  """
+  logOutSession(id: ID!): [Session!]!
+  """
+  Logs out every Session but the caller's, and returns the caller's alone, or none for a sign-in
+  that holds no Session. A refusal is a GraphQL error whose message is sessionLoggedOut.
+  """
+  logOutOtherSessions: [Session!]!
+  """
+  Records that the caller just changed their password, or set their first one, and returns the time
+  recorded (docs/adr/0009). A refusal is a GraphQL error whose message is sessionLoggedOut.
+  """
+  passwordChanged: AWSDateTime!
+  """
+  Replaces the Connection's credentials with new ones, which are never shown again. That resumes a
+  Connection paused as credentialsRejected, and a sync starts at once to try them; the returned
+  Connection says syncing false until it begins. A refusal is a GraphQL error whose message is
+  connectionNotFound, syncing (a sync of it is running: try again once it ends), deleting (the
+  User deleted it), unknownSignInMethod, missingCredential, unknownCredential, credentialTooLong or
+  invalidRequestId. Any other failure's message is internalError.
+  """
+  updateCredentials(input: UpdateCredentialsInput!): Connection!
+  """
+  Renames the Connection and sets when its schedule syncs it, and returns it as it stands. A
+  refusal is a GraphQL error whose message is connectionNotFound, deleting (the User deleted it),
+  nameTooLong or invalidSyncTime; the screens prevent each one. Any other failure's message is
+  internalError.
+  """
+  changeConnectionSettings(input: ConnectionSettingsInput!): Connection!
+  """
+  Deletes the Connection, and returns its id at once: its status becomes deleting, its schedule is
+  deleted, and a run in the background deletes its credentials, its Accounts and their Balances
+  and Transactions, and its Challenges' answers and images, then the Connection; it is listed
+  until then. Should the run give up, the status becomes deletionFailed, and deleting it again
+  starts another. Deleting one that is gone succeeds. A refusal is a GraphQL error whose message
+  is syncing (a sync of it is running: try again once it ends). Any other failure's message is
+  internalError.
+  """
+  deleteConnection(connectionId: ID!): ID!
+  "For the sync alone, with IAM: tells the subscribers of connectionChanged. Users cannot call it."
+  publishConnectionChange(input: ConnectionChangeInput!): ConnectionChange
+    @aws_iam
+  "Turns email notifications on or off. Any failure's message is internalError."
+  setEmailNotifications(enabled: Boolean!): NotificationSettings!
+  """
+  Turns Web Push on for the device the subscription is from; subscribing it again changes nothing.
+  A refusal is a GraphQL error whose message is invalidSubscription (an endpoint not on a known push
+  service, or keys of the wrong form); the browser never makes one. Any other failure's message is
+  internalError.
+  """
+  subscribePush(input: PushSubscriptionInput!): Boolean!
+  """
+  Turns Web Push off for the device with the endpoint. Unsubscribing one that is gone succeeds. Any
+  failure's message is internalError.
+  """
+  unsubscribePush(endpoint: String!): Boolean!
+}
+
+type Subscription {
+  """
+  Each change to one of the signed-in User's Connections as a sync runs: the sync started, a
+  Challenge raised, answered or shown with a new image, or the sync ended. List the connections again for the rest. The server sends a User
+  their own Connections' changes alone.
+  """
+  connectionChanged: ConnectionChange
+    @aws_subscribe(mutations: ["publishConnectionChange"])
+}
+
+type Institution {
+  id: ID!
+  "UI name, such as デモ銀行."
+  name: String!
+  "Its Brand Color, as # and six hex digits, such as #0F766E."
+  brandColor: String!
+  "The ways its sign-in identifies the User, in the order to offer; the first is the default."
+  signInMethods: [SignInMethod!]!
+}
+
+type SignInMethod {
+  "Sent as AddConnectionInput.signInMethod and UpdateCredentialsInput.signInMethod."
+  id: ID!
+  "UI label, such as 店番号・口座番号."
+  label: String!
+  "What this way asks for, in the order to ask. Every one is required."
+  credentialFields: [CredentialField!]!
+}
+
+type CredentialField {
+  "The key its value is sent under in AddConnectionInput.credentials."
+  name: String!
+  "UI label, such as ログインID."
+  label: String!
+  "Masked as it is typed, like a password."
+  secret: Boolean!
+}
+
+type Connection {
+  id: ID!
+  "The Institution's id."
+  institution: ID!
+  name: String!
+  status: ConnectionStatus!
+  "When a sync last succeeded; null before the first one."
+  lastSucceededAt: AWSDateTime
+  "When its schedule next starts a sync, daily at its sync time; null while it is paused."
+  nextSyncAt: AWSDateTime
+  """
+  A sync of it is running, including one waiting for a Challenge. A sync that addConnection or
+  syncNow starts counts only once it begins, seconds later; their answers say false.
+  """
+  syncing: Boolean!
+  "The Challenge a running sync waits on; null unless status.kind is awaitingChallenge."
+  challenge: Challenge
+  """
+  The time of day, on Japan time, the User chose for its schedule to sync it; null when it is
+  automatic, a minute from 06:00 to 06:59.
+  """
+  syncTime: TimeOfDay
+}
+
+type TimeOfDay {
+  "0 to 23."
+  hour: Int!
+  "0 to 59."
+  minute: Int!
+}
+
+"A step the Institution demands partway through a sync that only the User can answer."
+type Challenge {
+  id: ID!
+  kind: ChallengeKind!
+  """
+  What the Institution showed beside it, such as where it sent the code; null when nothing. For a
+  question, the question itself, word for word, and never null.
+  """
+  hint: String
+  "When the sync stops waiting for an answer and ends."
+  expiresAt: AWSDateTime!
+  """
+  Where the browser loads the image the User answers by from, for 5 minutes: a CAPTCHA's, or the
+  QR code an approval shows. An approval's code may be replaced while it waits, under a change
+  connectionChanged reports; list the connections again for the new one's URL. A URL loads only
+  the image that was current when it was signed. Null for a one-time password, or an approval the
+  Institution's app is notified of.
+  """
+  imageUrl: String
+}
+
+enum ChallengeKind {
+  "ワンタイムパスワード"
+  oneTimePassword
+  "質問: a question only the User can answer from what they hold or know, such as a card's security code."
+  question
+  "画像認証"
+  captcha
+  "ログイン承認: the User approves the sign-in in the Institution's app, by its QR code or notification."
+  approval
+}
+
+"That one of the User's Connections changed."
+type ConnectionChange @aws_iam @aws_cognito_user_pools {
+  "The User the Connection is theirs: always the subscriber."
+  userId: ID!
+  connectionId: ID!
+  "Its status kind after the change."
+  status: ConnectionStatusKind!
+}
+
+type ConnectionStatus {
+  kind: ConnectionStatusKind!
+  "Why it is failing or paused; null otherwise."
+  reason: SyncFailure
+}
+
+# Enum values are spelled as the domain spells them.
+enum ConnectionStatusKind {
+  "Nothing needs the User, including before the first sync ends."
+  healthy
+  "A running sync waits for the User to answer a Challenge."
+  awaitingChallenge
+  "The last sync failed; the next scheduled one tries again."
+  failing
+  "Scheduled syncs stopped until the User acts."
+  paused
+  "The User deleted it; a run in the background is deleting it. Nothing of it changes."
+  deleting
+  "The run deleting it gave up; deleting it again starts another."
+  deletionFailed
+}
+
+enum SyncFailure {
+  credentialsRejected
+  consentRequired
+  siteChanged
+  institutionUnavailable
+  challengeUnanswered
+  "The Institution demanded a Challenge MoneyBackward cannot put to the User."
+  challengeUnsupported
+  "The sync failed on MoneyBackward's side, or ran out of time."
+  internalError
+}
+
+type Account {
+  id: ID!
+  "The Connection it was found under."
+  connectionId: ID!
+  kind: AccountKind!
+  "As the Institution names it."
+  name: String!
+  "What the latest successful sync read; null before one has."
+  balance: Balance
+}
+
+enum AccountKind {
+  bank
+  card
+  eMoney
+}
+
+type Balance {
+  "Whole yen, which can pass Int's 32 bits. An amount owed, such as a card's unpaid uses, is negative."
+  amount: Float!
+  "When the sync that read it began."
+  recordedAt: AWSDateTime!
+}
+
+"A Transaction's current contents and Transaction Status, with every Revision of its contents."
+type Transaction {
+  id: ID!
+  status: TransactionStatus!
+  "Whole yen: income is positive, spending negative."
+  amount: Float!
+  "The day it was used, on the Japanese calendar."
+  usedOn: AWSDate!
+  "As the Institution shows it."
+  description: String!
+  "Every Revision, newest first: the first holds the contents above."
+  revisions: [Revision!]!
+  "The card Statement a bank Transaction pays (相殺); null for any other."
+  offset: Offset
+}
+
+"That a bank Transaction pays a card's Statement, so it is not spending: カード引き落とし."
+type Offset {
+  "The card Account whose Statement it pays."
+  cardAccountId: ID!
+  "The month the issuer names the Statement by, as YYYY-MM: 11月請求分 is YYYY-11."
+  month: String!
+}
+
+"One version of a Transaction's contents, as a sync recorded it."
+type Revision {
+  "Whole yen: income is positive, spending negative."
+  amount: Float!
+  "The day it was used, on the Japanese calendar."
+  usedOn: AWSDate!
+  "As the Institution showed it."
+  description: String!
+  "When the sync that recorded it began."
+  recordedAt: AWSDateTime!
+}
+
+type TransactionStatus {
+  kind: TransactionStatusKind!
+  "The day a posted Transaction posted, once the Institution shows it; null otherwise."
+  postedOn: AWSDate
+}
+
+enum TransactionStatusKind {
+  "速報"
+  pending
+  "確定"
+  posted
+  "取消"
+  cancelled
+}
+
+"One sign-in of the User on a device, as Cognito tracks it, until it is logged out or expires."
+type Session {
+  "Cognito's session ID, the sid claim of the sign-in's tokens."
+  id: ID!
+  "The browser and operating system, as Cognito reads them from the user agent; null when it cannot."
+  device: String
+  """
+  The country Cognito places the last use in, as Cognito gives it: a name such as Japan, or an ISO
+  3166 code. Null when it cannot. Its city is left out (docs/adr/0009).
+  """
+  country: String
+  lastUsedAt: AWSDateTime!
+  "It is the caller's own."
+  current: Boolean!
+}
+
+"How the User is notified of Challenges and of failures that need them (docs/adr/0015)."
+type NotificationSettings {
+  "Whether email notifications are on. They are until the User turns them off."
+  email: Boolean!
+  "The VAPID public key, base64url, that a browser subscribes to Web Push with."
+  pushPublicKey: String!
+}
+
+"A browser's PushSubscription, as its toJSON() gives it."
+input PushSubscriptionInput {
+  endpoint: String!
+  "The device's P-256 public key, base64url."
+  p256dh: String!
+  "The device's auth secret, base64url."
+  auth: String!
+}
+
+input AddConnectionInput {
+  """
+  A UUID the client makes once per submission, in either letter case. Sending the same one again
+  within a day adds nothing and returns the Connection it added. It never becomes an id: the server
+  makes the Connection's.
+  """
+  requestId: ID!
+  "An Institution's id, from Query.institutions."
+  institution: ID!
+  "Blank takes the Institution's name. At most 50 characters."
+  name: String!
+  "The id of one of the Institution's signInMethods."
+  signInMethod: ID!
+  "One value for each of that SignInMethod's credentialFields, each at most 256 characters."
+  credentials: [CredentialInput!]!
+}
+
+input UpdateCredentialsInput {
+  """
+  A UUID the client makes once per submission, in either letter case. Sending the same one again
+  within a day replaces nothing more and starts no second sync.
+  """
+  requestId: ID!
+  connectionId: ID!
+  "The id of one of the Institution's signInMethods. It replaces the stored one, whichever it was."
+  signInMethod: ID!
+  "One value for each of that SignInMethod's credentialFields, each at most 256 characters."
+  credentials: [CredentialInput!]!
+}
+
+input ConnectionSettingsInput {
+  connectionId: ID!
+  "Blank takes the Institution's name. At most 50 characters."
+  name: String!
+  "A time of day on Japan time; null makes it automatic."
+  syncTime: TimeOfDayInput
+}
+
+input TimeOfDayInput {
+  hour: Int!
+  minute: Int!
+}
+
+input CredentialInput {
+  "A CredentialField's name."
+  name: String!
+  value: String!
+}
+
+input ConnectionChangeInput {
+  userId: ID!
+  connectionId: ID!
+  status: ConnectionStatusKind!
+}

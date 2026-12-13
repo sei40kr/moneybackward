@@ -11,7 +11,7 @@ MoneyBackward signs in to banks, card issuers and e-money services on a User's b
 - Users are created by an administrator only; there is no sign-up.
 - Institutions to support first, all read by signing in through a headless browser: 三菱UFJ銀行, 三井住友銀行, エポスカード, 三井住友カード, PayPayカード, Suica.
 - Not handled: brokerage holdings, writes to any institution (transfers, payments), categories, budgets.
-- Not yet: remembering an institution's login session between syncs ("この端末を記憶させる"), institution APIs, and the Client API: the OAuth server and read-only data API through which apps read a User's data ([#2](https://github.com/sei40kr/moneybackward/issues/2)).
+- Not yet: institution APIs, and the Client API: the OAuth server and read-only data API through which apps read a User's data ([#2](https://github.com/sei40kr/moneybackward/issues/2)).
 
 ## Architecture
 
@@ -22,7 +22,7 @@ AWS serverless only ([ADR 0002](docs/adr/0002-aws-serverless-only.md)). One AWS 
 | Web app       | Next.js static export, Chakra UI, S3 + CloudFront                                                               | The User's screens; a PWA on phones                                                                                                                                                                                      |
 | Screen API    | AppSync (GraphQL) with Cognito auth                                                                             | Everything the web app reads and writes                                                                                                                                                                                  |
 | Sync          | Lambda container image with Playwright + Chromium, started by one EventBridge Scheduler schedule per Connection | Signs in to one institution, waits for a Challenge if one appears, stores what it read ([ADR 0001](docs/adr/0001-lambda-one-connection-per-run.md), [ADR 0004](docs/adr/0004-headless-browser-for-every-institution.md)) |
-| Storage       | DynamoDB                                                                                                        | All data. Institution credentials are envelope-encrypted with KMS; only the sync Lambda's role may decrypt                                                                                                               |
+| Storage       | DynamoDB                                                                                                        | All data. Institution credentials and each Connection's Remembered Device are envelope-encrypted with KMS; only the sync Lambda's role may decrypt them                                                                  |
 | User sign-in  | Cognito                                                                                                         | Users only. Clients never get Cognito tokens                                                                                                                                                                             |
 | Notifications | Web Push, SES email                                                                                             | Challenges and failed syncs                                                                                                                                                                                              |
 
@@ -92,5 +92,8 @@ bun check               # type check
 biome lint              # lint
 bun run test            # Vitest (`bun test` is Bun's own runner; don't use it)
 nix flake check         # every pre-commit hook over the whole tree
-bunx cdk deploy -c stage=dev  # from deploy/
+bunx cdk deploy -c stage=dev -c notificationSender=<address>  # from deploy/
+# or keep the address out of the repo: {"context": {"notificationSender": "<address>"}} in ~/.cdk.json
+# a stage's own site name, with TLS, in ~/.cdk.json too:
+#   {"context": {"siteDomains": {"dev": {"name": "<host>", "hostedZoneId": "<id>", "zoneName": "<zone>"}}}}
 ```

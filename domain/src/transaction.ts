@@ -2,8 +2,17 @@ import type { AccountId } from "./account";
 import type { Brand } from "./brand";
 import { type CalendarDate, type DateRange, includes } from "./calendar-date";
 import type { Yen } from "./money";
+import type { Offset } from "./offset";
+import { err, ok, type Result } from "./result";
+import { isUlid } from "./ulid";
 
+/** A ULID; those of one Account sort in the order its Transactions were created. */
 export type TransactionId = Brand<string, "TransactionId">;
+
+export const transactionId = (
+  value: string,
+): Result<TransactionId, "invalidId"> =>
+  isUlid(value) ? ok(value as TransactionId) : err("invalidId");
 
 /** Where a Transaction stands at the institution now. Only a posted one has a posting date. */
 export type TransactionStatus =
@@ -32,6 +41,8 @@ export type Transaction = {
   status: TransactionStatus;
   /** Newest first; the first is the current contents. */
   revisions: readonly [Revision, ...Revision[]];
+  /** The card Statement a bank Transaction pays, once matching found it (matchOffsets). */
+  offset?: Offset;
 };
 
 /**
